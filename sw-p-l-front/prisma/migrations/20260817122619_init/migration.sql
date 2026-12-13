@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "MonthlyContract" ADD COLUMN     "tjm" DOUBLE PRECISION NOT NULL DEFAULT 0;

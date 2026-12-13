@@ -1,0 +1,122 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+html,
+body {
+  background-color: #ffffff;
+  color: #1c2431;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Inter : les chiffres proportionnels par défaut font danser les colonnes.
+   On active les alternatives dessinées (a/g simple) qui s'accordent mieux
+   avec le monospace des montants. */
+body {
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Titres légèrement resserrés : à ces tailles, le tracking par défaut d'Inter
+   paraît lâche et casse la densité recherchée. */
+h1,
+h2,
+h3 {
+  letter-spacing: -0.011em;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #d5dbe5 transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background-color: #d5dbe5;
+  border: 3px solid #ffffff;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: #c3cbd9;
+}
+
+::selection {
+  background-color: rgba(74, 92, 232, 0.16);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Masquage des montants — bouton œil dans la barre du haut.
+ *
+ * Tous les montants de l'application portent .tabular : une seule règle les
+ * couvre tous, sans toucher aux 25 endroits qui les affichent.
+ *
+ * Flou plutôt que des étoiles : la largeur du texte est conservée, donc les
+ * colonnes du P&L et des tableaux restent alignées. Des puces de longueur fixe
+ * décaleraient tout à chaque bascule. Le survol révèle la valeur, ce qui permet
+ * de lire une ligne sans tout réafficher. */
+html[data-masked="true"] .tabular {
+  filter: blur(6px);
+  transition: filter 120ms ease-out;
+  user-select: none;
+  cursor: pointer;
+}
+
+html[data-masked="true"] .tabular:hover,
+html[data-masked="true"] .tabular:focus-within {
+  filter: none;
+  user-select: auto;
+}
+
+/* Les champs de saisie gardent leur valeur lisible : on masque ce qui est
+ * affiché, pas ce qu'on est en train de taper. */
+html[data-masked="true"] input.tabular {
+  filter: none;
+  user-select: auto;
+  cursor: auto;
+}
+
+/* Les graphiques n'utilisent pas .tabular : leurs étiquettes sont dessinées en
+ * SVG par Recharts, et la forme de la courbe révèle de toute façon les ordres
+ * de grandeur. On masque donc le bloc entier. */
+html[data-masked="true"] .montants-graphique {
+  filter: blur(8px);
+  transition: filter 120ms ease-out;
+}
+
+html[data-masked="true"] .montants-graphique:hover {
+  filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-masked="true"] .tabular {
+    transition: none;
+  }
+}
+
+/* Focus visible cohérent partout (accessibilité) */
+:focus-visible {
+  outline: 2px solid #4a5ce8;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

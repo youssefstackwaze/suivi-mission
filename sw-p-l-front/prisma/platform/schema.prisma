@@ -1,0 +1,47 @@
+// ============================================================================
+// SCHÉMA DE CONTRÔLE — registre des sociétés
+// ============================================================================
+// Ces tables vivent dans le schéma Postgres `platform`, à part des schémas de
+// société. C'est nécessaire : pour savoir dans quel schéma lire les données
+// d'un utilisateur, il faut d'abord pouvoir lire quelque part qui n'appartient
+// à aucune société.
+//
+// Les données existantes restent dans `public`, qui devient simplement le
+// schéma de la première société — aucune donnée n'est déplacée.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../node_modules/.prisma/platform"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("PLATFORM_DATABASE_URL")
+  directUrl = env("PLATFORM_DIRECT_URL")
+}
+
+model Company {
+  id         String   @id @default(cuid())
+  name       String
+  // Segment d'URL : /acme/pnl
+  slug       String   @unique
+  // Schéma Postgres qui porte les données. "public" pour la première société.
+  schemaName String   @unique
+  createdAt  DateTime @default(now())
+
+  memberships Membership[]
+}
+
+// Rattachement d'un compte Clerk à une société. clerkUserId est unique : en
+// v1 un utilisateur appartient à une seule société. Lever cette contrainte
+// demanderait un sélecteur de société à la connexion — ça se fera sans
+// migration de données le jour venu.
+model Membership {
+  id          String  @id @default(cuid())
+  clerkUserId String  @unique
+  companyId   String
+  company     Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+}

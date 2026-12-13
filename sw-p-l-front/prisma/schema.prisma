@@ -1,0 +1,287 @@
+// ============================================================================
+// SCHEMA PRISMA — Cabinet de conseil IT — P&L mensuel (v2)
+// ============================================================================
+// Changements majeurs vs v1 :
+// - Authentification + rôles (l'app n'est plus mono-utilisateur)
+// - Production : Collaborator -> MonthlyContract (1 ou 2 par mois, ex CDI +
+//   portage) -> MissionLine (x lignes, un client + TJM + jours chacune)
+// - PnlOverride : corrections manuelles ligne par ligne, mois par mois
+// - CollaboratorEvent : timeline RH générique (AT, VISA, dates...) ET suivi
+//   de mission (même table, catégorie différente)
+// - TeamActivityMetric : activité hebdo auto-déclarative (Commercial / RH)
+// - Account + AccountMonthlyReview : suivi de comptes clients côté Commercial
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Auth & rôles
+// ---------------------------------------------------------------------------
+model Role {
+  id          String              @id @default(cuid())
+  name        String              @unique
+  users       User[]
+  permissions FeaturePermission[]
+  createdAt   DateTime            @default(now())
+}
+
+// Une fonctionnalité = un identifiant stable référencé dans le code (voir
+// FEATURE_KEYS dans src/lib/constants.ts). Une case cochée = le rôle y a accès.
+model FeaturePermission {
+  id         String  @id @default(cuid())
+  roleId     String
+  role       Role    @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  featureKey String
+  canAccess  Boolean @default(false)
+
+  @@unique([roleId, featureKey])
+}
+
+model User {
+  id             String               @id @default(cuid())
+  email          String               @unique
+  // Identifiant du compte Clerk : c'est lui qui fait la jointure entre la
+  // session authentifiée et cette ligne. Nullable car les lignes créées avant
+  // le passage à Clerk n'en ont pas — voir prisma/backfill-clerk-ids.ts.
+  clerkUserId    String?              @unique
+  passwordHash   String
+  name           String
+  roleId         String
+  role           Role                 @relation(fields: [roleId], references: [id])
+  collaboratorId String?              @unique
+  collaborator   Collaborator?        @relation(fields: [collaboratorId], references: [id])
+  createdAt      DateTime             @default(now())
+  weeklyMetrics  TeamActivityMetric[]
+  accounts       Account[]
+}
+
+// ---------------------------------------------------------------------------
+// Collaborateurs, contrats et missions
+// ---------------------------------------------------------------------------
+enum CollaboratorType {
+  CDI
+  PORTAGE
+  STT
+}
+
+model Collaborator {
+  id        String              @id @default(cuid())
+  name      String
+  active    Boolean             @default(true)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  contracts MonthlyContract[]
+  events    CollaboratorEvent[]
+  user      User?
+
+  @@index([active])
+}
+
+// Un collaborateur peut avoir 1 ou 2 contrats actifs le même mois (ex. CDI +
+// portage). Un seul salaire par contrat. @@unique empêche le doublon du même
+// type de contrat sur le même mois pour le même collaborateur.
+model MonthlyContract {
+  id              String           @id @default(cuid())
+  month           String           // "2026-07"
+  collaboratorId  String
+  collaborator    Collaborator     @relation(fields: [collaboratorId], references: [id], onDelete: Cascade)
+  type            CollaboratorType
+
+  salaireNet      Float            @default(0)
+  chargeSociale   Float            @default(0)
+  coutTotal       Float            @default(0) // salaireNet + chargeSociale, sauf override
+  cjm             Float            @default(0)
+  provisionConges Float            @default(0)
+  provisionRtt    Float            @default(0)
+  roc             Float            @default(0)
+
+  missions        MissionLine[]
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@unique([month, collaboratorId, type])
+  @@index([month])
+}
+
+// Une ligne = une mission chez un client. CA de la ligne = tjm * jours.
+// plafondAnnuel : plafond de jours facturables imposé par CE client sur
+// l'année (ex. 210) — optionnel, sert au suivi interco dans Ressources.
+model MissionLine {
+  id             String          @id @default(cuid())
+  contractId     String
+  contract       MonthlyContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  client         String
+  tjm            Float           @default(0)
+  jours          Float           @default(0)
+  plafondAnnuel  Float?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+// Référentiel des clients, alimenté depuis Paramètres. Le champ `client` d'une
+// MissionLine reste une chaîne libre — on ne casse pas la saisie existante —
+// mais un client déclaré ici porte un plafond annuel qui s'applique par défaut
+// à toutes ses missions, au lieu d'être ressaisi sur chaque ligne.
+model Client {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  plafondAnnuel Float?
+  createdAt     DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// Charges directes / indirectes (inchangé vs v1)
+// ---------------------------------------------------------------------------
+enum ChargeCategory {
+  AUTRES_DEPENSES
+  SOUS_TRAITANCE
+  LOYERS
+  COMMUNICATION
+  HONORAIRES_RECRUTEMENT
+  VEHICULES
+  FORMATION
+  AUTRES_COUTS
+  IMPOTS_TAXES_OFII
+}
+
+model Charge {
+  id        String         @id @default(cuid())
+  month     String
+  category  ChargeCategory
+  label     String
+  amount    Float
+  note      String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([month])
+  @@index([month, category])
+}
+
+enum IndirectLineCode {
+  SALAIRE_FIXE_STRUCTURE
+  SALAIRE_VARIABLE_STRUCTURE
+  CHARGES_SOCIALES_STRUCTURE
+  PROVISION_CONGES_RTT_STRUCTURE
+  CHARGES_SOC_CONGES_RTT_STRUCTURE
+  DEPENSE_FR_SALAIRE_DIRIGEANT
+  DEPENSE_FR_SOUS_TRAITANCE
+  DEPENSE_FR_MANAGEMENT_FEES
+  IMPOTS_ET_TAXES
+  DOTATIONS_AMORTISSEMENTS
+  CHARGES_FINANCIERES
+  PRODUITS_FINANCIERS
+  PARTICIPATION_SALARIES
+  REGULARISATION_EXERCICE_ANTERIEUR
+}
+
+model IndirectEntry {
+  id        String           @id @default(cuid())
+  month     String
+  lineCode  IndirectLineCode
+  amount    Float            @default(0)
+  note      String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@unique([month, lineCode])
+  @@index([month])
+}
+
+// ---------------------------------------------------------------------------
+// Corrections manuelles du P&L (n'importe quelle ligne, n'importe quel mois)
+// ---------------------------------------------------------------------------
+model PnlOverride {
+  id        String   @id @default(cuid())
+  month     String
+  lineKey   String   // ex: "loyers", "salaireDirigeant" — voir pnl-engine.ts
+  value     Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([month, lineKey])
+  @@index([month])
+}
+
+// ---------------------------------------------------------------------------
+// Dossier RH & suivi de mission (une seule table générique, deux catégories)
+// ---------------------------------------------------------------------------
+enum CollaboratorEventCategory {
+  RH
+  SUIVI_MISSION
+}
+
+model CollaboratorEvent {
+  id             String                    @id @default(cuid())
+  collaboratorId String
+  collaborator   Collaborator              @relation(fields: [collaboratorId], references: [id], onDelete: Cascade)
+  category       CollaboratorEventCategory
+  type           String                    // libre : "AT", "VISA", "ENTRETIEN", "SUIVI"...
+  date           DateTime
+  note           String
+  documentUrl    String?
+  createdAt      DateTime                  @default(now())
+
+  @@index([collaboratorId, category])
+}
+
+// ---------------------------------------------------------------------------
+// Équipe — Objectifs (Commercial / RH & Talent acquisition)
+// ---------------------------------------------------------------------------
+enum TeamType {
+  COMMERCIAL
+  RH
+}
+
+// Table générique clé/valeur : une ligne = une métrique pour une personne une
+// semaine donnée. Ajouter un nouvel indicateur ne demande aucune migration.
+model TeamActivityMetric {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamType  TeamType
+  weekStart String   // "2026-07-21" (lundi de la semaine)
+  metricKey String   // voir TEAM_METRICS dans constants.ts
+  value     Float    @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, weekStart, metricKey])
+  @@index([teamType, weekStart])
+}
+
+model Account {
+  id        String                 @id @default(cuid())
+  name      String
+  ownerId   String
+  owner     User                   @relation(fields: [ownerId], references: [id])
+  createdAt DateTime               @default(now())
+  reviews   AccountMonthlyReview[]
+}
+
+model AccountMonthlyReview {
+  id                String   @id @default(cuid())
+  accountId         String
+  account           Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  month             String
+  caGenerated       Float    @default(0)
+  newContractSigned Boolean  @default(false)
+  note              String?
+
+  @@unique([accountId, month])
+}
+
+// ---------------------------------------------------------------------------
+// Réglages globaux (taux d'IS, jours ouvrés annuels de référence...)
+// ---------------------------------------------------------------------------
+model Setting {
+  key   String @id
+  value String
+}
