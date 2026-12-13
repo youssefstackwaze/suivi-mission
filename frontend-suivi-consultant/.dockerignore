@@ -1,0 +1,24 @@
+# Secrets & env — crucial : ne pas embarquer .env.local ni écraser les build-args
+.env
+.env.*
+
+# Dépendances / build (réinstallés/regénérés dans l'image)
+node_modules/
+.next/
+out/
+build/
+
+# VCS / éditeur
+.git/
+.gitignore
+.vscode/
+.idea/
+
+# Docker
+Dockerfile
+.dockerignore
+
+# Divers
+*.log
+.DS_Store
+npm-debug.log*

@@ -1,0 +1,37 @@
+# === Secrets — NE JAMAIS committer ===
+.env
+.env.*
+!.env.example
+
+# === Archives / images Docker exportées (trop volumineuses pour GitHub) ===
+*.tar
+*.tar.gz
+*.tgz
+
+# === Dépendances ===
+node_modules/
+.pnp
+.pnp.*
+
+# === Build ===
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+
+# === Python ===
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# === OS / IDE ===
+.DS_Store
+.idea/
+.vscode/
