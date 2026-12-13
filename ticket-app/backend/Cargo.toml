@@ -1,0 +1,40 @@
+[package]
+name = "ticket-api"
+version = "0.1.0"
+edition = "2021"
+default-run = "ticket-api"
+
+[dependencies]
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["serde", "v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2"
+async-trait = "0.1"
+mongodb = "3"
+futures-util = "0.3"
+dotenvy = "0.15"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+argon2 = "0.5"
+password-hash = { version = "0.5", features = ["getrandom"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+# SHA-256 for hashing password-reset tokens at rest (high-entropy, so no argon2 needed).
+sha2 = "0.10"
+# HTTP client for the SendGrid v3 API. rustls so we don't pull in OpenSSL.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+# argon2 is intentionally slow, and ~10x slower unoptimized: compile it (and its hash
+# function) with optimizations even in debug builds, so tests and `cargo run` stay fast.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
